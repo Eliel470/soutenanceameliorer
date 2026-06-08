@@ -1,6 +1,7 @@
 import express from 'express';
 import pool from '../db.js';
 import { emailService } from '../services/emailService.js';
+import { notificationService } from '../services/notificationService.js';
 import jwt from 'jsonwebtoken';
 
 const router = express.Router();
@@ -137,8 +138,20 @@ router.put('/users/:id/verify', async (req, res) => {
     
     if (status === 'verified') {
       await emailService.sendPartnerApproval(user.email, fullName);
+      await notificationService.createNotification(
+        req.params.id,
+        "Partenariat Approuvé",
+        "Félicitations ! Votre compte gérant a été vérifié et approuvé par l'administration.",
+        "success"
+      );
     } else if (status === 'rejected') {
       await emailService.sendPartnerRejection(user.email, fullName);
+      await notificationService.createNotification(
+        req.params.id,
+        "Vérification Rejetée",
+        "Votre dossier de vérification a été rejeté. Veuillez vérifier vos documents et les soumettre à nouveau.",
+        "error"
+      );
     }
 
     res.json({ message: 'Statut mis à jour' });
@@ -174,6 +187,26 @@ router.put('/hotels/:id/status', async (req, res) => {
     if (status === 'inactive') dbStatus = 'suspendu';
     
     await pool.execute('UPDATE hotels SET statut = ? WHERE id = ?', [dbStatus, req.params.id]);
+    
+    // Notification for manager
+    try {
+      const [hotelRow]: any = await pool.execute('SELECT nom, gerant_id FROM hotels WHERE id = ?', [req.params.id]);
+      if (hotelRow.length > 0) {
+        const h = hotelRow[0];
+        const statusLabel = dbStatus === 'approuve' ? 'approuvé' : 'suspendu';
+        const type = dbStatus === 'approuve' ? 'success' : 'warning';
+        
+        await notificationService.createNotification(
+          h.gerant_id,
+          `Hôtel ${statusLabel}`,
+          `Le statut de votre établissement "${h.nom}" a été mis à jour par l'administration : ${statusLabel}.`,
+          type
+        );
+      }
+    } catch (nErr) {
+      console.error('Failed to send notification:', nErr);
+    }
+
     res.json({ message: 'Statut mis à jour' });
   } catch (err: any) {
     res.status(500).json({ message: 'Erreur', error: err.message });

@@ -8,13 +8,13 @@
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "https://img.icons8.com/fluency/144/hotel.png",
+      "src": "/mes-images/Logo.png",
       "sizes": "144x144",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "https://img.icons8.com/fluency/512/hotel.png",
+      "src": "/mes-images/Logo.png",
       "sizes": "512x512",
       "type": "image/png"
     }

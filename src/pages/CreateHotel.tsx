@@ -96,6 +96,30 @@ const CreateHotel: React.FC = () => {
   const [position, setPosition] = useState<L.LatLng | null>(new L.LatLng(6.365, 2.418));
   const [verificationMode, setVerificationMode] = useState<'video' | 'appel'>('video');
 
+  const handleGetLocation = () => {
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const { latitude, longitude } = pos.coords;
+        const newPos = new L.LatLng(latitude, longitude);
+        setPosition(newPos);
+        
+        // Reverse geocoding to fill text fields
+        fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`)
+          .then(res => res.json())
+          .then(data => {
+            const address = data.display_name;
+            const city = data.address.city || data.address.town || data.address.village || data.address.suburb || '';
+            setFormData(prev => ({
+              ...prev,
+              adresse: address || prev.adresse,
+              ville: city || prev.ville
+            }));
+          })
+          .catch(err => console.error("Error geocoding:", err));
+      });
+    }
+  };
+
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []) as File[];
     const newFiles = [...imageFiles, ...files];
@@ -180,16 +204,24 @@ const CreateHotel: React.FC = () => {
                   <textarea rows={3} value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} className="w-full px-5 py-4 bg-gray-50 border border-border-base rounded-2xl outline-none font-medium" placeholder="Description complète..." />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-text-muted uppercase tracking-widest">Adresse complète</label>
+                  <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1 flex justify-between items-center">
+                    <span>Adresse complète</span>
+                    <button 
+                      type="button" 
+                      onClick={handleGetLocation}
+                      className="text-primary hover:text-indigo-700 transition-colors flex items-center gap-1 normal-case font-bold"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      Ma position
+                    </button>
+                  </label>
                   <input type="text" value={formData.adresse} onChange={e => setFormData({...formData, adresse: e.target.value})} className="w-full px-5 py-4 bg-gray-50 border border-border-base rounded-2xl outline-none font-bold" placeholder="Rue de l'Aéroport, Cotonou" />
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-black text-text-muted uppercase tracking-widest">Type</label>
                   <select value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})} className="w-full px-5 py-4 bg-gray-50 border border-border-base rounded-2xl outline-none font-bold">
-                    <option>Hôtel</option>
-                    <option>Appart'Hôtel</option>
-                    <option>Auberge</option>
-                    <option>Résidence</option>
+                    <option value="Hôtel">Hôtel</option>
+                    <option value="Appart'Hôtel">Appart'Hôtel</option>
                   </select>
                 </div>
                 <div className="space-y-1.5">

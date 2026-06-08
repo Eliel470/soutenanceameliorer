@@ -23,25 +23,33 @@ export const geminiService = {
       const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
       
       const prompt = `
-        Tu es un assistant expert en voyage pour la plateforme hôtelière du Bénin (HôteEase).
-        Ta tâche est d'analyser la requête de l'utilisateur et d'en extraire des filtres de recherche structurés.
+        Tu es un assistant expert en voyage pour HôteEase, la plateforme hôtelière leader au Bénin.
+        Ta mission est de convertir la requête naturelle d'un utilisateur en filtres structurés pour notre base de données.
         
         REQUÊTE UTILISATEUR : "${query}"
         
-        CONSIGNES DE SÉCURITÉ ET QUALITÉ :
-        1. Si la requête est incohérente, demande des choses impossibles (ex: "un hôtel sur la lune", "un hôtel à Paris"), ou n'a aucun rapport avec l'hôtellerie au Bénin, remplis le champ "noMatchReason" avec une explication courte en français.
-        2. Si la requête contient des mots clés qui ne rentrent pas dans city/price/stars/amenities, mets-les dans le champ "search".
-        3. Ne devine pas les informations. Si l'utilisateur ne précise pas de ville, laisse "city" à null.
+        CONSIGNES DE FILTRAGE STRICTES :
+        1. VILLE (city) : Identifie la ville au Bénin (ex: Cotonou, Ouidah, Grand-Popo, Natitingou, Parakou, Bohicon, Porto-Novo, Abomey). Si aucune ville n'est mentionnée, mets null. Ne devine JAMAIS une ville.
+        2. BUDGET (minPrice/maxPrice) : Identifie les limites de prix mentionnées en Francs CFA (XOF). Si l'utilisateur dit "pas cher", maxPrice = 25000. Si "luxe", minPrice = 75000.
+        3. ÉTOILES (stars) : De 1 à 5. "Luxe" implique souvent 4 ou 5 étoiles.
+        4. TYPES DE CHAMBRE (roomType) : Peut être "Standard", "Double", "Suite Junior", "Suite Royale", "Hôtel Case (Bénin)".
+        5. ÉQUIPEMENTS (amenities) : Liste de mots clés (ex: Piscine, WiFi, Climatisation, Parking, Restaurant, Plage, Spa).
+        6. AMBIANCE (vibe) : Type de séjour (ex: Romantique, Familial, Affaires, Calme, Bord de mer).
+        7. RECHERCHE LIBRE (search) : Tout mot-clé important non classé ailleurs.
         
-        RÉPONDS UNIQUEMENT AVEC UN OBJET JSON :
+        SÉCURITÉ :
+        - Si la requête est hors-sujet (pas d'hôtel, pas au Bénin, ou absurde), remplis uniquement "noMatchReason" avec une explication amicale.
+        
+        FORMAT DE RÉPONSE (JSON UNIQUEMENT) :
         {
-          "city": string | null (Villes du Bénin uniquement: Cotonou, Ouidah, Bohicon, Parakou, Natitingou, etc.),
+          "city": string | null,
           "minPrice": number | null,
           "maxPrice": number | null,
-          "stars": number | null (1 à 5),
+          "stars": number | null,
+          "roomType": string | null,
           "amenities": string[] | null,
           "vibe": string | null,
-          "search": string | null (termes de recherche généraux),
+          "search": string | null,
           "noMatchReason": string | null
         }
       `;
@@ -54,10 +62,23 @@ export const geminiService = {
       if (jsonMatch) {
          const filters = JSON.parse(jsonMatch[0]);
          
-         // If gemini says it's a nonsense query, we should force a search that returns nothing
          if (filters.noMatchReason) {
-           return { search: "non_existent_placeholder_to_force_empty_results_" + Date.now() };
+           return { search: "non_existent_placeholder_" + Date.now() };
          }
+
+         // Combine amenities and vibe into search string for better backend matching if not already there
+         let enhancedSearch = filters.search || "";
+         if (filters.amenities?.length) {
+           enhancedSearch += " " + filters.amenities.join(" ");
+         }
+         if (filters.vibe) {
+           enhancedSearch += " " + filters.vibe;
+         }
+         
+         // If roomType is found but backend Search might not look for it specifically in the description,
+         // we can also add it to search string if we want to be safe, but we have a roomType filter on backend
+         
+         filters.search = enhancedSearch.trim() || null;
          
          return filters;
       }

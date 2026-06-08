@@ -22,11 +22,11 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
           {/* Brand Section */}
           <div className="space-y-6">
-            <Link to="/" className="flex items-center gap-2 group">
-              <div className="bg-primary p-2 rounded-lg transition-transform group-hover:scale-110">
-                <Hotel className="h-6 w-6 text-white" />
+            <Link to="/" className="flex items-center gap-3 group">
+              <div className="flex items-center justify-center h-10 w-10 rounded-full bg-white/95 ring-1 ring-border-base/20 overflow-hidden transition-transform group-hover:scale-110">
+                <img src="/mes-images/Logo.png" alt="HôteEase logo" className="h-8 w-8 object-contain" />
               </div>
-              <span className="text-xl font-extrabold text-text-main tracking-tight uppercase">
+              <span className="text-lg font-extrabold text-text-main tracking-tight uppercase">
                 HôteEase
               </span>
             </Link>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { hotelService } from '../services/hotelService';
 import { Hotel } from '../types';
-import { Star, MapPin, Search, SlidersHorizontal, Calendar, X, Filter, Bed, ArrowUpDown, XCircle, Navigation, Loader2 } from 'lucide-react';
+import { Star, MapPin, Search, SlidersHorizontal, Calendar, X, Filter, Bed, ArrowUpDown, XCircle, Navigation, Loader2, Sparkles } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatPrice, getImageUrl } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -169,8 +169,14 @@ const HotelList: React.FC = () => {
       {/* Search & Header */}
       <div className="flex flex-col md:flex-row justify-between items-center md:items-center gap-6 text-center md:text-left">
         <div className="space-y-1 w-full md:w-auto">
-          <h1 className="text-3xl font-black text-text-main tracking-tight leading-none">
-            Explorer les Résidences
+          <h1 className="text-3xl font-black text-text-main tracking-tight leading-none flex items-center justify-center md:justify-start gap-3">
+            Explorer les établissements
+            {searchParams.get('ai') === 'true' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary/10 text-primary rounded-full text-[10px] font-black uppercase tracking-widest border border-primary/20 animate-pulse">
+                <Sparkles className="h-3 w-3" />
+                IA
+              </span>
+            )}
           </h1>
           <p className="text-sm text-text-muted font-bold uppercase tracking-widest leading-none pt-2">
             {loading ? 'Recherche en cours...' : `${hotels.length} établissements trouvés`}

@@ -25,6 +25,10 @@ export const userService = {
   async updatePassword(data: { currentPassword: string; newPassword: string }): Promise<void> {
     return api.put('/auth/password', data);
   },
+  
+  async resubmitKYC(formData: FormData): Promise<void> {
+    return api.put('/auth/kyc-resubmit', formData);
+  },
 
   async forgotPassword(email: string): Promise<{ message: string }> {
     return api.post('/auth/forgot-password', { email });

@@ -7,6 +7,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { emailService } from '../services/emailService.js';
+import { notificationService } from '../services/notificationService.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret';
@@ -52,25 +53,9 @@ router.post('/forgot-password', async (req, res) => {
       [email, token]
     );
 
-    const resetLink = `${process.env.VITE_APP_URL || 'http://localhost:3000'}/reset-password?token=${token}&email=${email}`;
-
     // Send Email using utility
-    await emailService.sendEmail({
-      to: email,
-      subject: 'Réinitialisation de votre mot de passe - HôteEase',
-      html: `
-        <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-          <h2 style="color: #4f46e5;">Bonjour ${users[0].nom},</h2>
-          <p>Vous avez demandé la réinitialisation de votre mot de passe pour votre compte HôteEase.</p>
-          <p>Cliquez sur le bouton ci-dessous pour choisir un nouveau mot de passe :</p>
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${resetLink}" style="background-color: #4f46e5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Réinitialiser mon mot de passe</a>
-          </div>
-          <p style="color: #666; font-size: 12px;">Si vous n'avez pas demandé ce changement, vous pouvez ignorer cet email en toute sécurité.</p>
-          <p style="color: #666; font-size: 12px;">Le lien expirera dans 1 heure.</p>
-        </div>
-      `
-    });
+    const origin = req.headers.origin || `${req.protocol}://${req.get('host')}`;
+    await emailService.sendPasswordResetEmail(email, users[0].nom, token, origin);
 
     res.json({ message: 'Si un compte existe avec cet email, un lien de réinitialisation sera envoyé.' });
   } catch (err: any) {
@@ -130,9 +115,30 @@ router.post('/register', upload.fields([
       [nom, prenom, email, hashedPassword, role || 'client', phone || null, ifu || null, kycDocRecto, kycDocVerso, verificationStatus]
     );
 
+    const userId = (result as any).insertId;
+
     // Send welcome email
     try {
-      await emailService.sendWelcomeEmail(email, `${prenom} ${nom}`);
+      if (role === 'gerant') {
+        await emailService.sendManagerWelcomeEmail(email, `${prenom} ${nom}`);
+        await pool.execute(
+          "INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())",
+          [userId, "Bienvenue Partenaire", "Votre inscription en tant que gérant est réussie. Vos documents sont en cours de vérification par notre équipe.", "info"]
+        );
+        
+        // Notify Admins
+        await notificationService.notifyAdmins(
+          "Nouveau Gérant Inscrit",
+          `Un nouveau gérant, ${prenom} ${nom}, vient de s'inscrire et attend la validation de son compte.`,
+          "info"
+        );
+      } else {
+        await emailService.sendWelcomeEmail(email, `${prenom} ${nom}`);
+        await pool.execute(
+          "INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())",
+          [userId, "Bienvenue sur HôteEase", "Votre compte a été créé avec succès. Explorez nos offres et réservez votre séjour !", "success"]
+        );
+      }
     } catch (err) {
       console.error('Failed to send welcome email:', err);
     }
@@ -252,6 +258,75 @@ router.put('/password', async (req, res) => {
   } catch (err: any) {
     console.error('Update Password Error:', err);
     res.status(500).json({ message: 'Erreur lors de la mise à jour du mot de passe' });
+  }
+});
+
+// Auth: Resubmit KYC
+router.put('/kyc-resubmit', upload.fields([
+  { name: 'kyc_doc_recto', maxCount: 1 },
+  { name: 'kyc_doc_verso', maxCount: 1 }
+]), async (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ message: 'Non autorisé' });
+
+  try {
+    const decoded: any = jwt.verify(token, JWT_SECRET);
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+    
+    // Check if user exists and is a gerant
+    const [users]: any = await pool.execute('SELECT role FROM users WHERE id = ?', [decoded.id]);
+    if (users.length === 0) return res.status(404).json({ message: 'Utilisateur non trouvé' });
+    if (users[0].role !== 'gerant') return res.status(403).json({ message: 'Action réservée aux gérants' });
+
+    const kycDocRecto = files['kyc_doc_recto'] ? `/uploads/${files['kyc_doc_recto'][0].filename}` : null;
+    const kycDocVerso = files['kyc_doc_verso'] ? `/uploads/${files['kyc_doc_verso'][0].filename}` : null;
+    
+    if (!kycDocRecto && !kycDocVerso) {
+      return res.status(400).json({ message: 'Veuillez fournir au moins un document' });
+    }
+
+    // Update query parts
+    let query = 'UPDATE users SET verification_status = "pending"';
+    const params: any[] = [];
+    
+    if (kycDocRecto) {
+      query += ', kyc_doc_recto = ?';
+      params.push(kycDocRecto);
+    }
+    if (kycDocVerso) {
+      query += ', kyc_doc_verso = ?';
+      params.push(kycDocVerso);
+    }
+    
+    query += ' WHERE id = ?';
+    params.push(decoded.id);
+
+    await pool.execute(query, params);
+
+    await pool.execute(
+      "INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())",
+      [decoded.id, "Documents KYC Renvoyés", "Vos nouveaux documents KYC ont été reçus et sont en attente de vérification.", "info"]
+    );
+
+    // Notify Admins
+    try {
+      const [userRow]: any = await pool.execute('SELECT nom, prenom FROM users WHERE id = ?', [decoded.id]);
+      if (userRow.length > 0) {
+        const u = userRow[0];
+        await notificationService.notifyAdmins(
+          "KYC Renvoyé",
+          `Le gérant ${u.prenom} ${u.nom} a renvoyé ses documents KYC pour une nouvelle vérification.`,
+          "warning"
+        );
+      }
+    } catch (nErr) {
+      console.error('Failed to notify admins of KYC resubmission:', nErr);
+    }
+
+    res.json({ message: 'Documents KYC renvoyés pour vérification' });
+  } catch (err: any) {
+    console.error('KYC Resubmit Error:', err);
+    res.status(500).json({ message: 'Erreur lors du renvoi du KYC', error: err.message });
   }
 });
 

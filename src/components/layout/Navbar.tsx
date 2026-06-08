@@ -37,15 +37,15 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <nav className="bg-white border-b border-border-base sticky top-0 z-50">
+    <nav className="fixed top-0 left-0 right-0 bg-white/80 backdrop-blur-md border-b border-border-base z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16 items-center">
           <div className="flex items-center gap-8">
-            <Link to="/" className="flex items-center gap-2 group">
-              <div className="bg-primary p-2 rounded-lg">
-                <Hotel className="h-6 w-6 text-white" />
+            <Link to="/" className="flex items-center gap-3 group">
+              <div className="flex items-center justify-center h-10 w-10 rounded-full bg-white/95 ring-1 ring-border-base/20 overflow-hidden">
+                <img src="/mes-images/Logo.png" alt="HôteEase logo" className="h-8 w-8 object-contain" />
               </div>
-              <span className="text-xl font-extrabold text-text-main">
+              <span className="text-lg font-extrabold text-text-main">
                 HôteEase
               </span>
             </Link>

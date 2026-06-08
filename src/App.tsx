@@ -55,6 +55,7 @@ import { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'motion/react';
 import { Navigate, useLocation } from 'react-router-dom';
 
+
 const PageTransition: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <motion.div
     initial={{ opacity: 0 }}

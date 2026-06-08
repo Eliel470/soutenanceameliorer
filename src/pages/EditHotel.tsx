@@ -100,11 +100,44 @@ const EditHotel: React.FC = () => {
     adresse: '',
     ville: '',
     stars: 3,
+    type: 'Hôtel',
     fedapay_account_id: ''
   });
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<{url: string, file?: File}[]>([]);
   const [position, setPosition] = useState<L.LatLng | null>(null);
+
+  const handleGetLocation = () => {
+    setGeoLoading(true);
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          const newPos = new L.LatLng(latitude, longitude);
+          setPosition(newPos);
+          
+          fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`)
+            .then(res => res.json())
+            .then(data => {
+              const address = data.display_name;
+              const city = data.address.city || data.address.town || data.address.village || data.address.suburb || '';
+              setFormData(prev => ({
+                ...prev,
+                adresse: address || prev.adresse,
+                ville: city || prev.ville
+              }));
+            })
+            .catch(err => console.error("Error geocoding:", err))
+            .finally(() => setGeoLoading(false));
+        },
+        (err) => {
+          console.error(err);
+          setGeoLoading(false);
+          alert("Erreur de géolocalisation");
+        }
+      );
+    }
+  };
 
   useEffect(() => {
     const fetchHotel = async () => {
@@ -118,6 +151,7 @@ const EditHotel: React.FC = () => {
             adresse: hotel.adresse,
             ville: hotel.ville || '',
             stars: hotel.stars || 3,
+            type: (hotel as any).type || 'Hôtel',
             fedapay_account_id: hotel.fedapay_account_id || ''
           });
           
@@ -172,6 +206,7 @@ const EditHotel: React.FC = () => {
       data.append('adresse', formData.adresse);
       data.append('ville', formData.ville || '');
       data.append('stars', String(formData.stars));
+      data.append('type', formData.type);
       data.append('fedapay_account_id', formData.fedapay_account_id);
       data.append('latitude', String(position?.lat || 6.365));
       data.append('longitude', String(position?.lng || 2.418));
@@ -258,6 +293,17 @@ const EditHotel: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-6">
                   <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1">Type d'établissement</label>
+                    <select
+                      value={formData.type}
+                      onChange={(e) => setFormData({...formData, type: e.target.value})}
+                      className="w-full px-5 py-4 bg-bg-base border border-border-base rounded-2xl focus:ring-2 focus:ring-primary/20 text-sm font-bold appearance-none"
+                    >
+                      <option value="Hôtel">Hôtel</option>
+                      <option value="Appart'Hôtel">Appart'Hôtel</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1">Nombre d'étoiles</label>
                     <select
                       value={formData.stars}
@@ -268,7 +314,18 @@ const EditHotel: React.FC = () => {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1">Adresse</label>
+                    <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1 flex justify-between items-center">
+                      <span>Adresse</span>
+                      <button 
+                        type="button" 
+                        onClick={handleGetLocation}
+                        disabled={geoLoading}
+                        className="text-primary hover:text-indigo-700 transition-colors flex items-center gap-1 normal-case font-bold disabled:opacity-50"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        {geoLoading ? 'Localisation...' : 'Ma position'}
+                      </button>
+                    </label>
                     <input
                       type="text"
                       required

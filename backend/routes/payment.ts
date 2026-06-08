@@ -4,7 +4,9 @@ import pool from '../db.js';
 import crypto from 'crypto';
 import { emailService } from '../services/emailService.js';
 import { fedaPayService } from '../services/fedaPayService.js';
+import { notificationService } from '../services/notificationService.js';
 
+const REFUND_CUTOFF_HOURS = 48;
 const router = express.Router();
 
 console.log('Payment router module loaded and initializing routes...');
@@ -169,6 +171,19 @@ router.post('/confirm-payment', async (req, res) => {
     
     if (isSuccess) {
       const { user_id, chambre_id, date_arrivee, date_depart, prix_total, nb_personnes } = reservationData;
+
+      const [overlap]: any = await pool.execute(`
+        SELECT id FROM reservations
+        WHERE chambre_id = ?
+          AND statut != 'annulee'
+          AND (
+            (date_arrivee < ? AND date_depart > ?)
+          )
+      `, [chambre_id, date_depart, date_arrivee]);
+
+      if (overlap.length > 0) {
+        return res.status(400).json({ message: 'Cette chambre est déjà réservée pour ces dates.' });
+      }
       
       const [result] = await pool.execute(
         'INSERT INTO reservations (user_id, chambre_id, date_arrivee, date_depart, prix_total, nb_personnes, statut, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
@@ -176,6 +191,9 @@ router.post('/confirm-payment', async (req, res) => {
       );
 
       const reservationId = (result as any).insertId;
+
+      // Update room status immediately after confirmation
+      await pool.execute('UPDATE chambres SET statut = ? WHERE id = ?', ['occupée', chambre_id]);
 
       // Record in paiements table
       await pool.execute(
@@ -226,18 +244,22 @@ router.post('/confirm-payment', async (req, res) => {
           const notificationTitle = 'Réservation Confirmée !';
           const notificationMsg = `Félicitations ! Votre réservation de la chambre ${d.chambre_type} (N°${d.chambre_numero}) à l'établissement ${d.hotel_nom} est confirmée. Vous pouvez télécharger votre reçu dans "Mes Réservations".`;
           
-          await pool.execute(
-            'INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())',
-            [user_id, notificationTitle, notificationMsg, 'success']
+          await notificationService.createNotification(
+            user_id,
+            notificationTitle,
+            notificationMsg,
+            'success'
           );
 
           // Notification for Manager
           const managerTitle = 'Nouvelle Réservation';
           const managerMsg = `Vous avez reçu une nouvelle réservation de ${d.client_prenom} ${d.client_nom} pour la chambre ${d.chambre_numero} (${d.chambre_type}).`;
           
-          await pool.execute(
-            'INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())',
-            [d.gerant_id, managerTitle, managerMsg, 'info']
+          await notificationService.createNotification(
+            d.gerant_id,
+            managerTitle,
+            managerMsg,
+            'info'
           );
         }
       } catch (emailErr) {
@@ -285,7 +307,7 @@ router.post('/refund', async (req, res) => {
     
     // 1. Verify manager owns this reservation's hotel
     const [check]: any = await pool.execute(`
-      SELECT p.id as paiement_id, p.transaction_id, p.provider, h.gerant_id, r.statut as res_statut
+      SELECT p.id as paiement_id, p.transaction_id, p.provider, h.gerant_id, r.statut as res_statut, r.date_arrivee
       FROM paiements p
       JOIN reservations r ON p.reservation_id = r.id
       JOIN chambres c ON r.chambre_id = c.id
@@ -303,7 +325,20 @@ router.post('/refund', async (req, res) => {
     }
     
     if (p.res_statut === 'annulee' || p.res_statut === 'rembourse') {
-       // status check
+      return res.status(400).json({ message: 'Le remboursement a déjà été traité ou la réservation est annulée.' });
+    }
+
+    const arrivalDate = new Date(p.date_arrivee);
+    const now = new Date();
+    if (isNaN(arrivalDate.getTime())) {
+      return res.status(400).json({ message: 'Date d\'arrivée invalide pour cette réservation.' });
+    }
+
+    const refundDeadline = new Date(arrivalDate.getTime() - REFUND_CUTOFF_HOURS * 60 * 60 * 1000);
+    if (now > refundDeadline) {
+      return res.status(400).json({
+        message: `Le délai de remboursement est dépassé : les remboursements doivent être demandés au moins ${REFUND_CUTOFF_HOURS} heures avant l\'arrivée.`
+      });
     }
 
     // 2. Perform refund based on provider

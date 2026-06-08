@@ -46,6 +46,13 @@ const Profile: React.FC = () => {
     confirmPassword: ''
   });
 
+  // KYC resubmit state
+  const [kycFiles, setKycFiles] = useState<{ recto: File | null; verso: File | null }>({
+    recto: null,
+    verso: null
+  });
+  const [isResubmittingKYC, setIsResubmittingKYC] = useState(false);
+
   // KYC Preview state
   const [kycPreview, setKycPreview] = useState<{
     isOpen: boolean;
@@ -115,6 +122,33 @@ const Profile: React.FC = () => {
       setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err: any) {
       setError(err.message || 'Erreur lors de la modification du mot de passe.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleKYCResubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kycFiles.recto && !kycFiles.verso) {
+      setError('Veuillez sélectionner au moins un document.');
+      return;
+    }
+
+    setLoading(true);
+    setSuccess('');
+    setError('');
+    try {
+      const formData = new FormData();
+      if (kycFiles.recto) formData.append('kyc_doc_recto', kycFiles.recto);
+      if (kycFiles.verso) formData.append('kyc_doc_verso', kycFiles.verso);
+      
+      await userService.resubmitKYC(formData);
+      await refreshUser();
+      setSuccess('Documents KYC renvoyés avec succès. Votre compte est de nouveau en attente de vérification.');
+      setIsResubmittingKYC(false);
+      setKycFiles({ recto: null, verso: null });
+    } catch (err: any) {
+      setError(err.message || 'Erreur lors du renvoi des documents KYC.');
     } finally {
       setLoading(false);
     }
@@ -247,10 +281,72 @@ const Profile: React.FC = () => {
                   </div>
                 )}
                 
-                {user.verification_status === 'rejected' && (
-                  <div className="p-4 bg-red-50 border border-red-100 rounded-xl text-red-600 text-[11px] font-bold">
-                    Votre dossier a été rejeté. Veuillez contacter l'administration pour plus d'informations.
+                {user.verification_status === 'rejected' && !isResubmittingKYC && (
+                  <div className="p-6 bg-red-50 border border-red-100 rounded-2xl space-y-4">
+                    <div className="flex items-start gap-4 text-red-600">
+                      <div className="p-2 bg-white rounded-lg shadow-sm">
+                        <Info className="h-4 w-4" />
+                      </div>
+                      <div className="space-y-1">
+                        <h4 className="text-xs font-black uppercase tracking-tight">Vérification Rejetée</h4>
+                        <p className="text-[10px] font-bold leading-relaxed">
+                          Votre dossier a été rejeté par l'administration. Veuillez re-soumettre des documents lisibles et valides.
+                        </p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={() => setIsResubmittingKYC(true)}
+                      className="w-full bg-red-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-red-700 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Save className="h-3 w-3" />
+                      Re-uploader les documents
+                    </button>
                   </div>
+                )}
+
+                {isResubmittingKYC && (
+                  <form onSubmit={handleKYCResubmit} className="p-8 bg-indigo-50/50 border border-indigo-100/50 rounded-[2rem] space-y-8">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-black text-primary uppercase tracking-widest">Renvoi des documents KYC</h3>
+                      <button 
+                        type="button"
+                        onClick={() => setIsResubmittingKYC(false)}
+                        className="text-[10px] font-bold text-text-muted hover:text-red-500 transition-colors"
+                      >
+                        Annuler
+                      </button>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-6">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1">Document Recto</label>
+                        <input 
+                          type="file" 
+                          accept="image/*,.pdf"
+                          onChange={(e) => setKycFiles({ ...kycFiles, recto: e.target.files?.[0] || null })}
+                          className="w-full p-3 bg-white border border-border-base rounded-xl text-[10px] font-bold"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-text-muted uppercase tracking-widest px-1">Document Verso</label>
+                        <input 
+                          type="file" 
+                          accept="image/*,.pdf"
+                          onChange={(e) => setKycFiles({ ...kycFiles, verso: e.target.files?.[0] || null })}
+                          className="w-full p-3 bg-white border border-border-base rounded-xl text-[10px] font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    <button 
+                      type="submit"
+                      disabled={loading}
+                      className="w-full bg-primary text-white py-4 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 shadow-xl shadow-indigo-900/10"
+                    >
+                      {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                      Envoyer pour nouvelle vérification
+                    </button>
+                  </form>
                 )}
               </div>
             )}

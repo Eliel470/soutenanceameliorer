@@ -126,9 +126,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const SidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-border-base shrink-0">
       <div className="p-6 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2 group" onClick={onClose}>
-          <div className="bg-primary p-2 rounded-xl transition-transform group-hover:rotate-12">
-            <Hotel className="h-5 w-5 text-white" />
+        <Link to="/" className="flex items-center gap-3 group" onClick={onClose}>
+          <div className="flex items-center justify-center h-10 w-10 rounded-full bg-white/95 ring-1 ring-border-base/20 overflow-hidden transition-transform group-hover:rotate-12">
+            <img
+              src="/mes-images/Logo.png"
+              alt="HôteEase logo"
+              className="object-contain"
+              width={32}
+              height={32}
+              style={{ minWidth: 32, minHeight: 32 }}
+            />
           </div>
           <span className="text-lg font-black text-text-main tracking-tight italic">
             HôteEase

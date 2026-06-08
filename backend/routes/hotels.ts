@@ -1,5 +1,6 @@
 import express from 'express';
 import pool from '../db.js';
+import { notificationService } from '../services/notificationService.js';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -299,7 +300,27 @@ router.post('/:id/rooms', anyUpload, async (req, res) => {
       'INSERT INTO chambres (hotel_id, numero, type, prix, capacite, description, statut, image, images, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())',
       [req.params.id, numero, type, prix, capacite, description, statut || 'libre', mainImage, secondaryImages]
     );
-    res.status(201).json({ id: String((result as any).insertId) });
+
+    const roomId = (result as any).insertId;
+    
+    // Notification for manager
+    try {
+      const [hotelRow]: any = await pool.execute('SELECT nom FROM hotels WHERE id = ?', [req.params.id]);
+      if (hotelRow.length > 0) {
+        // We need the gerant_id from the hotel
+        const [hRow]: any = await pool.execute('SELECT gerant_id FROM hotels WHERE id = ?', [req.params.id]);
+        if (hRow.length > 0) {
+          await pool.execute(
+            "INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())",
+            [hRow[0].gerant_id, "Chambre Ajoutée", `La chambre ${numero} (${type}) a été ajoutée avec succès à l'hôtel ${hotelRow[0].nom}.`, "success"]
+          );
+        }
+      }
+    } catch (nErr) {
+      console.error('Failed to send notification:', nErr);
+    }
+
+    res.status(201).json({ id: String(roomId) });
   } catch (err: any) {
     console.error('Error adding room:', err);
     res.status(500).json({ 
@@ -407,7 +428,27 @@ router.post('/', anyUpload, async (req, res) => {
         fedapay_account_id || null
       ]
     );
-    res.status(201).json({ id: String((result as any).insertId) });
+
+    const hotelId = (result as any).insertId;
+
+    // Notification for manager
+    try {
+      await pool.execute(
+        "INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())",
+        [gerant_id, "Hôtel Créé", `L'établissement "${nom}" a été créé avec succès. Il est maintenant visible sur la plateforme.`, "success"]
+      );
+
+      // Notify Admins
+      await notificationService.notifyAdmins(
+        "Nouveau Établissement Créé",
+        `Un nouvel établissement "${nom}" a été créé par un gérant et nécessite votre approbation.`,
+        "info"
+      );
+    } catch (nErr) {
+      console.error('Failed to send notification for hotel creation:', nErr);
+    }
+
+    res.status(201).json({ id: String(hotelId) });
   } catch (err: any) {
     console.error('SERVER ERROR (POST /hotels):', err);
     res.status(500).json({ 

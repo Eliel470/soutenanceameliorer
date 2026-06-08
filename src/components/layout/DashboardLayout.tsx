@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
-import { useLocation } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Menu, X, Hotel } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../../contexts/AuthContext';
 import { NotificationCenter } from '../NotificationCenter';
@@ -15,6 +15,7 @@ interface DashboardLayoutProps {
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   
   const isDashboardRole = user?.role === 'admin' || user?.role === 'gerant';
@@ -30,7 +31,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     return (
       <div className="min-h-screen bg-bg-base flex flex-col font-sans">
         <Navbar />
-        <main className="flex-grow">
+        <main className="flex-grow pt-16">
           {children}
         </main>
         <Footer />
@@ -61,9 +62,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       )}
 
       <div className="flex-grow flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-border-base flex items-center justify-between px-6 sticky top-0 z-40 shrink-0">
+        <header className="h-16 bg-white/80 backdrop-blur-md border-b border-border-base flex items-center justify-between px-6 sticky top-0 z-40 shrink-0">
             <div className="flex items-center gap-4">
-              <span className="text-xl font-extrabold text-text-main tracking-tight italic">HôteEase</span>
+              <div className="flex items-center gap-2 group cursor-pointer" onClick={() => navigate('/')}>
+                <div className="flex items-center justify-center h-10 w-10 rounded-full bg-white/95 ring-1 ring-border-base/20 overflow-hidden group-hover:scale-110 transition-transform">
+                  <img src="/mes-images/Logo.png" alt="HôteEase logo" className="h-8 w-8 object-contain" />
+                </div>
+                <span className="text-lg font-extrabold text-text-main tracking-tight italic">HôteEase</span>
+              </div>
               <div className="hidden lg:flex items-center gap-2 px-3 py-1 bg-primary/5 rounded-full border border-primary/10">
                 <span className="text-[10px] font-black uppercase tracking-widest text-primary">
                   {user?.role === 'admin' ? 'Espace Administrateur' : 'Extranet Partenaire'}

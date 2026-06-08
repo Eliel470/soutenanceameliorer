@@ -1,5 +1,6 @@
 import express from 'express';
 import pool from '../db.js';
+import { notificationService } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -26,13 +27,39 @@ router.post('/', async (req, res) => {
       [user_id, chambre_id, date_arrivee, date_depart, demande_speciale || null]
     );
 
+    const reservationId = (result as any).insertId;
+
     // Notification for the user
-    await pool.execute(
-      'INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())',
-      [user_id, 'Demande envoyée', 'Votre demande de réservation a été envoyée avec succès et est en attente de confirmation.', 'info']
+    await notificationService.createNotification(
+      user_id,
+      'Demande envoyée',
+      'Votre demande de réservation a été envoyée avec succès et est en attente de confirmation.',
+      'info'
     );
 
-    res.status(201).json({ id: String((result as any).insertId) });
+    // Notification for the manager
+    try {
+      const [mgrRows]: any = await pool.execute(`
+        SELECT h.gerant_id, h.nom as hotel_nom, c.type as chambre_type 
+        FROM hotels h 
+        JOIN chambres c ON h.id = c.hotel_id 
+        WHERE c.id = ?
+      `, [chambre_id]);
+
+      if (mgrRows.length > 0) {
+        const mgr = mgrRows[0];
+        await notificationService.createNotification(
+          mgr.gerant_id,
+          'Nouvelle Réservation',
+          `Vous avez reçu une nouvelle demande de réservation pour une chambre ${mgr.chambre_type} à l'hôtel ${mgr.hotel_nom}.`,
+          'info'
+        );
+      }
+    } catch (err) {
+      console.error('Failed to notify manager:', err);
+    }
+
+    res.status(201).json({ id: String(reservationId) });
   } catch (err: any) {
     res.status(500).json({ message: 'Erreur', error: err.message });
   }
@@ -152,7 +179,7 @@ router.put('/:id/status', async (req, res) => {
           customMessage
         );
 
-        // --- NEW: In-app Notification ---
+        // --- NEW: In-app Notification for Client ---
         const notificationTitle = status === 'confirmee' ? 'Réservation Confirmée !' : 
                                  status === 'refusee' ? 'Réservation Refusée' :
                                  status === 'annulee' ? 'Réservation Annulée' : 'Mise à jour de réservation';
@@ -161,10 +188,37 @@ router.put('/:id/status', async (req, res) => {
           ? `Bonne nouvelle ! Votre séjour à l'hôtel ${r.hotel_nom} a été confirmé.` 
           : `Le statut de votre réservation à l'hôtel ${r.hotel_nom} est désormais : ${status}.`;
 
-        await pool.execute(
-          'INSERT INTO notifications (user_id, title, message, type, created_at) VALUES (?, ?, ?, ?, NOW())',
-          [r.user_id, notificationTitle, notificationMsg, status === 'confirmee' ? 'success' : 'info']
+        await notificationService.createNotification(
+          r.user_id,
+          notificationTitle,
+          notificationMsg,
+          status === 'confirmee' ? 'success' : 'info'
         );
+
+        // If cancelled by client (status becomes 'annulee'), notify the manager
+        if (status === 'annulee') {
+          try {
+            const [mgrData]: any = await pool.execute(`
+              SELECT h.gerant_id, h.nom as hotel_nom, c.numero as chambre_numero
+              FROM hotels h
+              JOIN chambres c ON c.hotel_id = h.id
+              JOIN reservations r ON r.chambre_id = c.id
+              WHERE r.id = ?
+            `, [req.params.id]);
+
+            if (mgrData.length > 0) {
+              const m = mgrData[0];
+              await notificationService.createNotification(
+                m.gerant_id,
+                'Réservation Annulée',
+                `La réservation pour la chambre ${m.chambre_numero} à l'hôtel "${m.hotel_nom}" a été annulée.`,
+                'warning'
+              );
+            }
+          } catch (mgrNotifErr) {
+            console.error('Failed to notify manager of cancellation:', mgrNotifErr);
+          }
+        }
       }
     } catch (emailErr) {
       console.error('Failed to send status update email:', emailErr);
